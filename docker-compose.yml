@@ -1,0 +1,15 @@
+services:
+  orders-db:
+    image: postgres:17
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 123456
+      POSTGRES_DB: ordersdb
+    ports:
+      - '5432:5432'
+    volumes:
+      - orders-db-data:/var/lib/postgresql/data
+
+volumes:
+  orders-db-data:
