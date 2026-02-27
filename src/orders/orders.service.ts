@@ -1,11 +1,12 @@
-import { HttpStatus, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from 'generated/prisma/client';
 import { CreateOrderDto } from './dto/create-order.dto';
-import { envs } from 'src/config';
-import { RpcException } from '@nestjs/microservices';
+import { envs, PRODUCT_SERVICE } from 'src/config';
+import { ClientProxy, RpcException } from '@nestjs/microservices';
 import { OrderPaginationDto } from './dto/order-pagination.dto';
 import { ChangeOrderStatusDto } from './dto';
+import { first, firstValueFrom } from 'rxjs';
 
 
 
@@ -13,7 +14,9 @@ import { ChangeOrderStatusDto } from './dto';
 @Injectable()
 export class OrdersService extends PrismaClient implements OnModuleInit {
 
-  constructor() {
+  constructor(
+    @Inject(PRODUCT_SERVICE) private readonly productsClient: ClientProxy
+  ) {
     const adapter = new PrismaPg({ connectionString: envs.databaseUrl });
     super({ adapter });
   }
@@ -25,20 +28,71 @@ export class OrdersService extends PrismaClient implements OnModuleInit {
     this.logger.log('OrdersService initialized and connected to the database');
   }
 
-  create(createOrderDto: CreateOrderDto) {
+  async create(createOrderDto: CreateOrderDto) {
 
-    return {
-      'service': 'Orders Microservice',
-      createOrderDto: createOrderDto
+    try {
+
+      // 1 confirmar los ids de los productos
+      const productIds =  createOrderDto.items.map( item => item.productId );
+      const products: any[] = await firstValueFrom(
+        this.productsClient.send({ cmd: 'validate_products'}, productIds)
+      )
+
+      // 2 calcular de los valores
+      const totalAmount = createOrderDto.items.reduce( (acc, orderItem) => {
+        
+        const price = products.find(p => p.id === orderItem.productId)?.price || 0;
+        return price * orderItem.quantity;
+
+      }, 0);
+
+      const totalItems = createOrderDto.items.reduce( (acc, orderItem) => {
+        return acc + orderItem.quantity;
+      }, 0);
+
+      // 3 crear la orden   
+      const order = await this.order.create({
+        data: {
+          totalAmount: totalAmount,
+          totalItems: totalItems,
+          OrderItem: {
+            createMany: {
+              data: createOrderDto.items.map( (orderItem) => ({
+                productId: orderItem.productId,
+                quantity: orderItem.quantity,
+                price: products.find(p => p.id === orderItem.productId)?.price || 0
+              }))
+            }
+          }
+        },
+        include: {
+          OrderItem: {
+            select: {
+              productId: true,
+              quantity: true,
+              price: true
+            }
+          }
+        }
+      });
+      
+      return {
+        ...order,
+        OrderItem: order.OrderItem.map( (orderItem) => ({
+          ...orderItem,
+          name: products.find(p => p.id === orderItem.productId)?.name || 'Unknown Product'
+        }))
+      }
+
+    } catch (error) {
+      throw new RpcException(
+        {
+          status: HttpStatus.BAD_REQUEST,
+          message: `Error validating products: ${error.message}`
+        }
+      )
     }
-
-    // return this.order.create(
-    //   {
-    //     data: {
-    //       ...createOrderDto,
-    //     }
-    //   }
-    // )
+    
   }
 
   async findAll(orderPaginationDto: OrderPaginationDto) {

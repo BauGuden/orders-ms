@@ -34,7 +34,7 @@ model Order {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  OrderItems OrderItem[]
+  OrderItem OrderItem[]
 
 }
 
