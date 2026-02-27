@@ -134,7 +134,29 @@ export class OrdersService extends PrismaClient implements OnModuleInit {
       )
     }
 
-    return order;
+    const items = await this.orderItem.findMany({
+      where: { orderId: id },
+      select: {
+        productId: true,
+        quantity: true,
+        price: true
+      }
+    });
+
+    const productIds = items.map(item => item.productId);
+
+    const products: any[] = await firstValueFrom(
+      this.productsClient.send({ cmd: 'validate_products' }, productIds)
+    );
+
+    return {
+      ...order,
+      items: items.map(item => ({
+        ...item,
+        name: products.find(p => p.id === item.productId)?.name || 'Unknown Product'
+      }))
+    };
+
   }
 
   async changeOrderStatus(changeOrderStatusDto: ChangeOrderStatusDto) {
