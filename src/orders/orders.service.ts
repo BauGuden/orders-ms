@@ -1,21 +1,16 @@
 import { HttpStatus, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from 'generated/prisma/client';
-import { CreateOrderDto } from './dto/create-order.dto';
-import { envs, PRODUCT_SERVICE } from 'src/config';
+import { CreateOrderDto, OrderPaginationDto, ChangeOrderStatusDto } from './dto';
+import { envs, NATS_SERVICES } from 'src/config';
 import { ClientProxy, RpcException } from '@nestjs/microservices';
-import { OrderPaginationDto } from './dto/order-pagination.dto';
-import { ChangeOrderStatusDto } from './dto';
-import { first, firstValueFrom } from 'rxjs';
-
-
-
+import { firstValueFrom } from 'rxjs';
 
 @Injectable()
 export class OrdersService extends PrismaClient implements OnModuleInit {
 
   constructor(
-    @Inject(PRODUCT_SERVICE) private readonly productsClient: ClientProxy
+    @Inject(NATS_SERVICES) private readonly productsClient: ClientProxy
   ) {
     const adapter = new PrismaPg({ connectionString: envs.databaseUrl });
     super({ adapter });
@@ -173,7 +168,6 @@ export class OrdersService extends PrismaClient implements OnModuleInit {
       where: { id },
       data: {
         status: status
-
       }
     })
 
